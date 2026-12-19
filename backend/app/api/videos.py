@@ -3,6 +3,7 @@ from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from pathlib import Path
 import shutil
 import uuid
+import time
 
 from app.services.video_processing import (
     VIDEO_DIR,
@@ -59,11 +60,29 @@ async def upload_video(
     finally:
         await video.close()
 
+    total_start = time.perf_counter()
+
     try:
+        stage_start = time.perf_counter()
+
         video_result = process_video(str(video_path))
+
+        print(
+            "VIDEO PROCESSING:",
+            round(time.perf_counter() - stage_start, 2),
+            "seconds"
+        )
+
+        stage_start = time.perf_counter()
 
         transcription = transcribe_audio(
             video_result["audio_file"]
+        )
+
+        print(
+            "TRANSCRIPTION STAGE:",
+            round(time.perf_counter() - stage_start, 2),
+            "seconds"
         )
 
         if not transcription["transcript"].strip():
@@ -71,16 +90,38 @@ async def upload_video(
                 "No speech could be detected in the video."
             )
 
+        stage_start = time.perf_counter()
+
         visual_observations = analyze_video_frames(
             video_result["frames"],
             str(video_path)
         )
+
+        print(
+            "VISUAL ANALYSIS STAGE:",
+            round(time.perf_counter() - stage_start, 2),
+            "seconds"
+        )
+
+        stage_start = time.perf_counter()
 
         recipe = generate_recipe(
             transcript=transcription["transcript"],
             recipe_title=recipe_name.strip(),
             timestamped_segments=transcription["segments"],
             visual_observations=visual_observations
+        )
+
+        print(
+            "RECIPE GENERATION:",
+            round(time.perf_counter() - stage_start, 2),
+            "seconds"
+        )
+
+        print(
+            "TOTAL PROCESSING TIME:",
+            round(time.perf_counter() - total_start, 2),
+            "seconds"
         )
 
         return {
@@ -93,17 +134,14 @@ async def upload_video(
             "language_probability": transcription["language_probability"],
             "transcript": transcription["transcript"],
             "timestamped_segments": transcription["segments"],
-
-            # Return ALL extracted frames for frontend step matching.
             "frames": video_result["frames"],
-
-            # Only a small selected set is analysed by the vision model.
             "visual_observations": visual_observations,
-
             "recipe": recipe
         }
 
     except Exception as error:
+        print(f"VIDEO PROCESSING ERROR: {error}")
+
         raise HTTPException(
             status_code=500,
             detail=f"Video processing failed: {error}"

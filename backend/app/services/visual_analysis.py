@@ -13,9 +13,9 @@ import requests
 OLLAMA_URL = "http://localhost:11434/api/chat"
 VISION_MODEL = "qwen2.5vl:3b"
 
-MAX_FRAMES = 3
-IMAGE_WIDTH = 448
-JPEG_QUALITY = 60
+MAX_FRAMES = 1
+IMAGE_WIDTH = 320
+JPEG_QUALITY = 55
 REQUEST_TIMEOUT = 180
 
 UNAVAILABLE_OBSERVATION = "No reliable cooking observation available."
@@ -68,9 +68,7 @@ def parse_visual_response(response_text: str):
     observation = observation.strip()
 
     if not relevant:
-        observation = (
-            "No clear cooking activity visible."
-        )
+        observation = "No clear cooking activity visible."
 
     words = observation.split()
 
@@ -121,39 +119,32 @@ def analyze_frame(image_path: str, timestamp: float):
     ).decode("utf-8")
 
     prompt = f"""
-You are analyzing one frame from a family cooking video.
+You are analyzing a frame from a family cooking video.
 
 Frame timestamp: {timestamp} seconds.
 
-Your task is to identify only what is clearly visible.
+Identify only directly visible cooking evidence.
 
-A relevant frame must provide direct visual evidence of:
+Relevant evidence includes:
 - Food or ingredients being prepared.
-- A person handling ingredients or cooking utensils.
+- A person handling cooking ingredients or utensils.
 - Food inside a cooking vessel.
-- A clearly visible change in food appearance or texture.
+- A clearly visible change in food appearance.
 
-An irrelevant frame includes:
-- A person's face without visible cooking.
-- Clothing or unrelated objects.
-- Kitchen background without useful cooking evidence.
-- Food or utensils that are too obstructed to identify clearly.
+Do not describe faces, clothing or unrelated backgrounds.
 
-Return a JSON object with exactly these fields:
+Return exactly this JSON structure:
 
 {{
   "is_relevant": true,
-  "observation": "A short description of directly visible evidence."
+  "observation": "Short description of visible evidence."
 }}
 
-Strict rules:
-- Describe what is visible, not what you assume happened.
-- Do not infer an action from an object merely being present.
-- Do not guess ingredient names, quantities, or measurements.
-- Do not claim that food is boiling, frying, cooked, or ready unless
-  the visual evidence clearly supports that observation.
-- Do not infer an action from a previous or future frame.
-- Do not describe faces, clothing, or unrelated background.
+Rules:
+- Describe only what is clearly visible.
+- Do not guess ingredient names or quantities.
+- Do not infer actions from objects merely being present.
+- Do not claim food is cooked, boiling or ready without clear evidence.
 - If uncertain, set is_relevant to false.
 - Keep the observation under 30 words.
 - Return JSON only.
@@ -174,7 +165,7 @@ Strict rules:
             "format": "json",
             "options": {
                 "temperature": 0,
-                "num_predict": 100
+                "num_predict": 80
             }
         },
         timeout=REQUEST_TIMEOUT
@@ -183,7 +174,6 @@ Strict rules:
     response.raise_for_status()
 
     response_data = response.json()
-
     message = response_data.get("message", {})
 
     if not isinstance(message, dict):
@@ -196,8 +186,7 @@ Strict rules:
     elapsed = time.perf_counter() - start_time
 
     print(
-        f"Frame {timestamp}s analyzed in "
-        f"{elapsed:.2f}s | "
+        f"Frame {timestamp}s analyzed in {elapsed:.2f}s | "
         f"Relevant: {result['is_relevant']}"
     )
 
@@ -209,6 +198,8 @@ Strict rules:
 
 
 def analyze_video_frames(frames: list, video_path: str):
+    start_time = time.perf_counter()
+
     if not frames:
         return []
 
@@ -219,16 +210,8 @@ def analyze_video_frames(frames: list, video_path: str):
     )
 
     if len(frames) > MAX_FRAMES:
-        indexes = [
-            round(
-                i * (len(frames) - 1) / (MAX_FRAMES - 1)
-            )
-            for i in range(MAX_FRAMES)
-        ]
-
         selected_frames = [
-            frames[index]
-            for index in indexes
+            frames[round((len(frames) - 1) / 2)]
         ]
     else:
         selected_frames = frames
@@ -245,7 +228,6 @@ def analyze_video_frames(frames: list, video_path: str):
 
         try:
             file_name = frame["file_name"]
-
             image_path = frame_directory / file_name
 
             observation = analyze_frame(
@@ -279,10 +261,11 @@ def analyze_video_frames(frames: list, video_path: str):
         for item in observations
     )
 
+    elapsed = time.perf_counter() - start_time
+
     print(
-        f"Visual analysis completed: "
-        f"{relevant_count}/{len(observations)} "
-        f"relevant frames."
+        f"Visual analysis completed in {elapsed:.2f}s | "
+        f"{relevant_count}/{len(observations)} relevant frames."
     )
 
     return observations

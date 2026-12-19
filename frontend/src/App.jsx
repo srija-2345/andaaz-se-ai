@@ -30,22 +30,7 @@ function getIngredientQuantity(ingredient) {
     return translateQuantity(ingredient.quantity_as_spoken);
   }
 
-  return "Not specified";
-}
-
-function getQuantitySource(ingredient) {
-  if (ingredient.quantity_status === "visual") {
-    return "From video";
-  }
-
-  if (
-    ingredient.quantity_status === "spoken" ||
-    ingredient.quantity_as_spoken
-  ) {
-    return "From speech";
-  }
-
-  return "Unknown";
+  return null;
 }
 
 function findRelevantFrame(step, frames) {
@@ -78,10 +63,7 @@ function findRelevantFrame(step, frames) {
   }
 
   return closestFrame
-    ? {
-        frame: closestFrame,
-        distance: smallestGap
-      }
+    ? { frame: closestFrame, distance: smallestGap }
     : null;
 }
 
@@ -91,9 +73,7 @@ function findFrameObservation(frame, observations) {
   }
 
   return observations.find(observation => {
-    const observationTime = Number(
-      observation.timestamp_seconds
-    );
+    const observationTime = Number(observation.timestamp_seconds);
 
     return (
       observation.is_relevant === true &&
@@ -106,6 +86,90 @@ function findFrameObservation(frame, observations) {
     );
   }) || null;
 }
+
+function formatTimestamp(seconds) {
+  const value = Number(seconds);
+
+  if (!Number.isFinite(value) || value < 0) {
+    return null;
+  }
+
+  const minutes = Math.floor(value / 60);
+  const remainingSeconds = Math.floor(value % 60);
+
+  return `${String(minutes).padStart(2, "0")}:${String(
+    remainingSeconds
+  ).padStart(2, "0")}`;
+}
+
+function getUnclearInformation(items) {
+  if (!Array.isArray(items)) return [];
+
+  return items
+    .map(item =>
+      typeof item === "string"
+        ? item
+        : item?.description || ""
+    )
+    .filter(Boolean)
+    .filter(item => !/quantity for .+ not clearly mentioned/i.test(item))
+    .filter(item => !/quantity.*not (specified|mentioned|clear)/i.test(item));
+}
+
+const resultStyles = {
+  title: {
+    fontSize: "46px",
+    lineHeight: 1.3,
+    fontWeight: 700,
+    color: "#87371f",
+    margin: "18px 0"
+  },
+  sectionTitle: {
+    fontSize: "30px",
+    lineHeight: 1.4,
+    fontWeight: 700,
+    color: "#87371f",
+    marginBottom: "22px"
+  },
+  ingredientName: {
+    fontSize: "22px",
+    fontWeight: 700,
+    color: "#302018"
+  },
+  ingredientAmount: {
+    fontSize: "21px",
+    fontWeight: 700,
+    color: "#87371f",
+    textAlign: "right"
+  },
+  instruction: {
+    fontSize: "25px",
+    fontWeight: 700,
+    lineHeight: 1.7,
+    color: "#302018",
+    margin: 0,
+    flex: 1
+  },
+  timestamp: {
+    fontSize: "17px",
+    fontWeight: 700,
+    color: "#87371f",
+    background: "#f8e8da",
+    padding: "9px 15px",
+    borderRadius: "25px"
+  },
+  observation: {
+    fontSize: "20px",
+    lineHeight: 1.9,
+    color: "#49372d",
+    marginTop: "17px"
+  },
+  note: {
+    fontSize: "18px",
+    lineHeight: 1.9,
+    color: "#604b3e"
+  }
+};
 
 function App() {
   const [video, setVideo] = useState(null);
@@ -125,9 +189,7 @@ function App() {
       return;
     }
 
-    if (preview) {
-      URL.revokeObjectURL(preview);
-    }
+    if (preview) URL.revokeObjectURL(preview);
 
     setVideo(selectedVideo);
     setPreview(URL.createObjectURL(selectedVideo));
@@ -162,9 +224,7 @@ function App() {
   }
 
   function resetForm() {
-    if (preview) {
-      URL.revokeObjectURL(preview);
-    }
+    if (preview) URL.revokeObjectURL(preview);
 
     setVideo(null);
     setPreview("");
@@ -176,6 +236,16 @@ function App() {
   const recipe = result?.recipe;
   const frames = result?.frames || [];
   const observations = result?.visual_observations || [];
+  const ingredients = recipe?.ingredients || [];
+  const cookingSteps = recipe?.cooking_steps || [];
+
+  const unclearInformation = getUnclearInformation(
+    recipe?.unclear_information
+  );
+
+  const missingQuantities = ingredients.filter(
+    ingredient => !getIngredientQuantity(ingredient)
+  );
 
   return (
     <div className="app">
@@ -259,9 +329,7 @@ function App() {
               />
             )}
 
-            {error && (
-              <p className="error-message">{error}</p>
-            )}
+            {error && <p className="error-message">{error}</p>}
 
             <button
               className="primary-button"
@@ -280,6 +348,7 @@ function App() {
             <h3>Understanding your family recipe...</h3>
             <p>
               Transcribing speech and matching it with cooking actions.
+              This may take a few minutes.
             </p>
           </div>
         )}
@@ -288,168 +357,204 @@ function App() {
           <section className="results">
             <div className="results-heading">
               <span className="step-number">02</span>
-
               <div>
                 <h2>Your family recipe</h2>
-                <p>Your video has been processed successfully.</p>
+                <p>
+                  Review the instructions, quantities and video evidence
+                  extracted from your recording.
+                </p>
               </div>
             </div>
 
             <div className="recipe-card">
-              <span className="eyebrow">
-                YOUR PRESERVED RECIPE
-              </span>
+              <span className="eyebrow">YOUR PRESERVED RECIPE</span>
 
-              <h2>
+              <h2
+                className="recipe-title"
+                style={resultStyles.title}
+              >
                 {recipe?.recipe_title || recipeName || "Family Recipe"}
               </h2>
 
               <div className="stats">
-                <span>
-                  {recipe?.ingredients?.length || 0} ingredients
-                </span>
-                <span>
-                  {recipe?.cooking_steps?.length || 0} cooking steps
-                </span>
-                <span>
-                  {frames.length} video frames
-                </span>
+                <span>{ingredients.length} ingredients</span>
+                <span>{cookingSteps.length} cooking steps</span>
               </div>
 
               <div className="result-section">
-                <h3>Ingredients</h3>
+                <h3 style={resultStyles.sectionTitle}>
+                  Ingredients
+                </h3>
 
-                {recipe?.ingredients?.length ? (
+                {ingredients.length > 0 ? (
                   <ul className="ingredient-list">
-                    {recipe.ingredients.map((ingredient, index) => (
-                      <li key={index}>
-                        <span>{ingredient.name}</span>
+                    {ingredients.map((ingredient, index) => {
+                      const quantity = getIngredientQuantity(ingredient);
 
-                        <div className="ingredient-quantity">
-                          <strong>
-                            {getIngredientQuantity(ingredient)}
-                          </strong>
-                          <small>
-                            {getQuantitySource(ingredient)}
-                          </small>
-                        </div>
-                      </li>
-                    ))}
+                      return (
+                        <li key={index}>
+                          <span
+                            className="ingredient-name"
+                            style={resultStyles.ingredientName}
+                          >
+                            {ingredient.name}
+                          </span>
+
+                          <span
+                            className={
+                              quantity
+                                ? "ingredient-amount"
+                                : "ingredient-missing"
+                            }
+                            style={resultStyles.ingredientAmount}
+                          >
+                            {quantity || "Not mentioned"}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
-                  <p className="muted">
-                    No ingredients were identified.
+                  <p className="muted">No ingredients were identified.</p>
+                )}
+
+                {missingQuantities.length > 0 && (
+                  <p
+                    className="ingredient-note"
+                    style={resultStyles.note}
+                  >
+                    Exact quantities were not mentioned for{" "}
+                    {missingQuantities.length} ingredient
+                    {missingQuantities.length > 1 ? "s" : ""}.
+                    Please refer to the original recording.
                   </p>
                 )}
               </div>
 
               <div className="result-section">
-                <h3>Cooking instructions</h3>
+                <h3 style={resultStyles.sectionTitle}>
+                  Cooking instructions
+                </h3>
 
-                {recipe?.cooking_steps?.length ? (
-                  recipe.cooking_steps.map((step, index) => {
-                    const match = findRelevantFrame(step, frames);
+                {cookingSteps.length > 0 ? (
+                  <div className="cooking-steps-list">
+                    {cookingSteps.map((step, index) => {
+                      const match = findRelevantFrame(step, frames);
 
-                    const observation = match
-                      ? findFrameObservation(
-                          match.frame,
-                          observations
-                        )
-                      : null;
+                      const observation = match
+                        ? findFrameObservation(match.frame, observations)
+                        : null;
 
-                    return (
-                      <article
-                        className="cooking-step"
-                        key={index}
-                      >
-                        <div className="step-circle">
-                          {step.step_number || index + 1}
-                        </div>
+                      const stepNumber = step.step_number || index + 1;
 
-                        <div className="step-content">
-                          <p>{step.instruction}</p>
+                      const timestamp = formatTimestamp(
+                        step.timestamp_seconds
+                      );
 
-                          {step.timestamp_seconds != null && (
-                            <span className="timestamp">
-                              Speech timestamp:{" "}
-                              {Number(step.timestamp_seconds).toFixed(1)}s
-                            </span>
-                          )}
+                      return (
+                        <article className="cooking-step" key={index}>
+                          <div className="step-content">
+                            <div className="step-heading">
+                              <span className="step-circle">
+                                {String(stepNumber).padStart(2, "0")}
+                              </span>
 
-                          {match ? (
-                            <>
-                              <figure className="step-frame">
+                              <h4 style={resultStyles.instruction}>
+                                {step.instruction ||
+                                  `Cooking step ${stepNumber}`}
+                              </h4>
+
+                              {timestamp && (
+                                <span
+                                  className="speech-timestamp"
+                                  style={resultStyles.timestamp}
+                                >
+                                  ◷ {timestamp}
+                                </span>
+                              )}
+                            </div>
+
+                            {match ? (
+                              <div className="visual-evidence-card">
                                 <img
-                                  src={getMediaUrl(
-                                    match.frame.image_url
-                                  )}
-                                  alt={`Video reference for step ${
-                                    step.step_number || index + 1
-                                  }`}
+                                  className="step-frame"
+                                  src={getMediaUrl(match.frame.image_url)}
+                                  alt={`Video evidence for cooking step ${stepNumber}`}
                                   loading="lazy"
                                 />
 
-                                <figcaption>
-                                  Video reference at{" "}
-                                  {Number(
-                                    match.frame.timestamp_seconds
-                                  ).toFixed(1)}s
-                                  {" · "}
-                                  {match.distance <= 1.5
-                                    ? "Nearby frame"
-                                    : "Approximate frame"}
-                                </figcaption>
-                              </figure>
+                                <div className="frame-caption">
+                                  Video frame
+                                  {match.distance > 1.5 &&
+                                    " · Approximate reference"}
+                                </div>
 
-                              {observation && (
-                                <p className="evidence">
-                                  {observation.observation}
-                                </p>
-                              )}
-
-                              <small className="verification-note">
-                                Refer to the video to confirm the exact
-                                cooking action and visual cue.
-                              </small>
-                            </>
-                          ) : (
-                            <p className="evidence">
-                              No matching video frame is available
-                              for this step.
-                            </p>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })
+                                {observation && (
+                                  <p
+                                    className="visual-observation"
+                                    style={resultStyles.observation}
+                                  >
+                                    <strong>What is visible:</strong>{" "}
+                                    {observation.observation}
+                                  </p>
+                                )}
+                              </div>
+                            ) : (
+                              <p
+                                className="no-frame-message"
+                                style={resultStyles.note}
+                              >
+                                No matching video frame is available for
+                                this step.
+                              </p>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 ) : (
-                  <p className="muted">
-                    No cooking steps were generated.
-                  </p>
+                  <p className="muted">No cooking steps were generated.</p>
                 )}
+
+                <p
+                  className="general-verification-note"
+                  style={resultStyles.note}
+                >
+                  <strong>Note:</strong> Video frames are approximate
+                  references based on timestamps. Review the original
+                  recording to verify the cooking actions and sensory cues.
+                </p>
               </div>
 
-              {recipe?.unclear_information?.length > 0 && (
+              {(unclearInformation.length > 0 ||
+                missingQuantities.length > 0) && (
                 <div className="result-section uncertainty">
-                  <h3>Things to confirm</h3>
+                  <h3 style={resultStyles.sectionTitle}>
+                    Details to verify
+                  </h3>
 
-                  <ul>
-                    {recipe.unclear_information.map((item, index) => (
-                      <li key={index}>
-                        {typeof item === "string"
-                          ? item
-                          : item.description || JSON.stringify(item)}
-                      </li>
-                    ))}
-                  </ul>
+                  {unclearInformation.length > 0 && (
+                    <ul>
+                      {unclearInformation.map((item, index) => (
+                        <li key={index} style={resultStyles.note}>
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {missingQuantities.length > 0 && (
+                    <p style={resultStyles.note}>
+                      Some ingredient quantities were not stated clearly
+                      in the recording. No exact values have been assumed.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
 
-            <button
-              className="secondary-button"
-              onClick={resetForm}
-            >
+            <button className="secondary-button" onClick={resetForm}>
               Process another video
             </button>
           </section>
